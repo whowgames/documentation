@@ -1,0 +1,533 @@
+openapi: 3.1.0
+info:
+  title: Whow GameSessions API
+  version: 2.0.0
+  description: |
+    Game round and wallet calls for slot publishers.
+
+    Read [documentation.md](documentation.md) for the request signature, best practices and required features.
+
+    **Errors use HTTP status 200.** The real status is in the `status` field of the response body.
+    Only an unknown route returns a real HTTP 404. Always check `status` in the body.
+servers:
+  - url: https://api.jackpot.de/game_sessions/action
+    description: Production
+  - url: https://staging-1-api.jackpot.de/game_sessions/action
+    description: Staging
+security:
+  - whowSignature: []
+
+paths:
+  /get/{token}:
+    post:
+      operationId: get
+      summary: Get the game session
+      description: |
+        Returns user and game data for the session. Call it one time on game startup.
+        A second call with the same token fails with status 410.
+        If the game object contains `freespins`, validate them with `validateFreespins`.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody: { $ref: '#/components/requestBodies/empty' }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/GetSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /wallet/{token}:
+    post:
+      operationId: wallet
+      summary: Get the user wallet
+      description: Returns the current wallet. Use it to update the balance while the game is idle.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody: { $ref: '#/components/requestBodies/empty' }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/WalletSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /validateFreespins/{token}:
+    post:
+      operationId: validateFreespins
+      summary: Claim free spins
+      description: Claims the free spin sets from the `get` call. Returns only the ids that the server accepted.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+            example: { ids: [ca5217a205e148ba85f73bc37ad7e0a0] }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidateFreespinsSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bet/{token}:
+    post:
+      operationId: bet
+      summary: Place a bet
+      description: Takes the bet from the wallet. Without `roundId`, the server starts a new round.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [betAmount]
+              properties:
+                betAmount: { $ref: '#/components/schemas/RequestAmount' }
+                roundId:
+                  type: string
+                  description: Round to bet on. Leave it out to start a new round.
+                useBoosters:
+                  type: boolean
+                  default: true
+            example: { betAmount: 1250, roundId: ca5217a205e148ba85f73bc37ad7e0a0 }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BetSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /close/{token}:
+    post:
+      operationId: close
+      summary: Close a round
+      description: Books the win and closes the round. Call it also when the win is 0.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [winAmount, roundId]
+              properties:
+                winAmount: { $ref: '#/components/schemas/RequestAmount' }
+                roundId: { type: string }
+            example: { winAmount: 2500, roundId: ca5217a205e148ba85f73bc37ad7e0a0 }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CloseSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /play/{token}:
+    post:
+      operationId: play
+      summary: Play a full round
+      description: Books the bet and the win in one call.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [betAmount, winAmount]
+              properties:
+                betAmount: { $ref: '#/components/schemas/RequestAmount' }
+                winAmount: { $ref: '#/components/schemas/RequestAmount' }
+                useBoosters:
+                  type: boolean
+                  default: true
+            example: { betAmount: 1250, winAmount: 0 }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CloseSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /cancel/v2/{token}:
+    post:
+      operationId: cancelV2
+      summary: Cancel a round
+      description: Cancels the round and gives the bets back to the user.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody: { $ref: '#/components/requestBodies/cancel' }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CancelSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /cancel/{token}:
+    post:
+      operationId: cancel
+      deprecated: true
+      summary: Cancel a round (old response format)
+      description: |
+        Same as `cancel/v2`, but a success response has no `status`/`payload` envelope.
+        The body is the payload object. Use `cancel/v2`.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody: { $ref: '#/components/requestBodies/cancel' }
+      responses:
+        '200':
+          description: Payload without envelope, or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CancelPayload'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /closeDropSlot/{token}:
+    post:
+      operationId: closeDropSlot
+      summary: Close a drop slot round
+      description: Closes a drop slot round. The server calculates the win.
+      parameters: [{ $ref: '#/components/parameters/token' }, { $ref: '#/components/parameters/xWhowDate' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roundId]
+              properties:
+                roundId: { type: string }
+            example: { roundId: ca5217a205e148ba85f73bc37ad7e0a0 }
+      responses:
+        '200':
+          description: Success or error envelope.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CloseSuccess'
+                  - $ref: '#/components/schemas/Error'
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    whowSignature:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |
+        HMAC-SHA256 request signature, for example
+        `SHA256 Credential=<access key>, SignedHeaders=content-type;host;x-whow-date, Signature=<hex>`.
+        The signature also needs the `X-Whow-Date` header.
+        See the "Authentication" chapter in [documentation.md](documentation.md#authentication).
+
+  parameters:
+    token:
+      name: token
+      in: path
+      required: true
+      description: Game session token. Your game gets it on startup.
+      schema: { type: string }
+      example: 53fdadc3499a9f85368b4567
+    xWhowDate:
+      name: X-Whow-Date
+      in: header
+      required: true
+      description: Request time in ISO 8601 basic format. Part of the signature.
+      schema: { type: string }
+      example: 20140828T163000Z
+
+  requestBodies:
+    empty:
+      description: No parameters. Send `[]` or no body. The signature uses `[]` for an empty body.
+      content:
+        application/json:
+          schema: { type: array, maxItems: 0 }
+          example: []
+    cancel:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [roundId]
+            properties:
+              roundId: { type: string }
+              betAmount:
+                $ref: '#/components/schemas/RequestAmount'
+                description: Cancel only this amount of the round bets.
+          example: { roundId: ca5217a205e148ba85f73bc37ad7e0a0 }
+
+  responses:
+    NotFound:
+      description: Unknown route. This is the only response with a real HTTP error status.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    RequestAmount:
+      type: number
+      minimum: 0
+      description: Chip amount. The server rounds fractions down to whole chips.
+
+    Chips:
+      type: integer
+      format: int64
+      description: Whole chips. Values can reach trillions.
+
+    Wallet:
+      type: object
+      required: [chips]
+      properties:
+        chips: { $ref: '#/components/schemas/Chips' }
+
+    UserStatus:
+      type: string
+      enum: [active, locked, disabled]
+
+    UserSlim:
+      type: object
+      required: [status, wallet]
+      properties:
+        status: { $ref: '#/components/schemas/UserStatus' }
+        wallet: { $ref: '#/components/schemas/Wallet' }
+
+    User:
+      type: object
+      required: [status, wallet]
+      properties:
+        id:
+          type: string
+          description: Only in the `get` response.
+        locale:
+          type: string
+          example: de_DE
+          description: Only in the `get` response.
+        status: { $ref: '#/components/schemas/UserStatus' }
+        wallet: { $ref: '#/components/schemas/Wallet' }
+        level: { type: integer, deprecated: true }
+        levelProgress: { type: number, deprecated: true }
+        maxLevel: { type: boolean, deprecated: true }
+        name: { type: string, deprecated: true, description: Dummy value. }
+        gender: { type: string, deprecated: true, description: Dummy value. }
+        birthday: { type: string, deprecated: true, description: Dummy value. }
+
+    GameSettings:
+      type: object
+      required: [slug]
+      properties:
+        slug: { type: string }
+        bets:
+          type: array
+          items: { type: integer }
+          description: |
+            Bet sizes the user can select now. Bet per line or total bet, as configured for the game.
+            The list can change during the session.
+        defaultBet:
+          type: [integer, 'null']
+          description: Bet to select on start, also if it is not in `bets`. If null, use the last bet of the user.
+        limits:
+          type: object
+          properties:
+            min: { type: integer }
+            max: { type: integer }
+        minBet: { type: integer }
+        minBetMultiplier: { type: integer }
+        maxBetMultiplier: { type: integer }
+        maxBetPerLine: { type: integer }
+        rtp: { type: number }
+
+    Freespin:
+      type: object
+      required: [id, amount, betAmount]
+      properties:
+        id: { type: string }
+        variant: { type: string, default: spins }
+        amount: { type: integer, minimum: 1, description: Number of free spins. }
+        betAmount: { type: integer, minimum: 1, description: Bet of each free spin. }
+
+    Game:
+      type: object
+      required: [settings]
+      properties:
+        settings: { $ref: '#/components/schemas/GameSettings' }
+        freespins:
+          type: array
+          items: { $ref: '#/components/schemas/Freespin' }
+          description: Only in the `get` response, and only if the user has free spins.
+
+    Round:
+      type: object
+      required: [id, betAmount, winAmount, timestamp]
+      properties:
+        id: { type: string }
+        betAmount: { $ref: '#/components/schemas/Chips' }
+        winAmount: { $ref: '#/components/schemas/Chips' }
+        timestamp: { type: integer, description: Unix time of the last change. }
+
+    BetPayload:
+      type: object
+      required: [user, game]
+      properties:
+        round: { $ref: '#/components/schemas/Round' }
+        user: { $ref: '#/components/schemas/User' }
+        game: { $ref: '#/components/schemas/Game' }
+        startTime: { type: number, description: Only for some publishers. }
+        execTime: { type: number, description: Only for some publishers. }
+
+    ClosePayload:
+      allOf:
+        - $ref: '#/components/schemas/BetPayload'
+        - type: object
+          required: [betAmount, winAmount]
+          properties:
+            betAmount: { $ref: '#/components/schemas/Chips' }
+            winAmount: { $ref: '#/components/schemas/Chips' }
+
+    CancelPayload:
+      type: object
+      required: [user]
+      properties:
+        round: { $ref: '#/components/schemas/Round' }
+        user: { $ref: '#/components/schemas/User' }
+
+    Success:
+      type: object
+      required: [status, payload]
+      properties:
+        status: { const: 200 }
+
+    GetSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload:
+              type: object
+              required: [user, game]
+              properties:
+                user: { $ref: '#/components/schemas/User' }
+                game: { $ref: '#/components/schemas/Game' }
+
+    WalletSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload:
+              type: object
+              required: [user]
+              properties:
+                user: { $ref: '#/components/schemas/UserSlim' }
+
+    ValidateFreespinsSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload:
+              type: object
+              required: [validIds]
+              properties:
+                validIds:
+                  type: array
+                  items: { type: string }
+
+    BetSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload: { $ref: '#/components/schemas/BetPayload' }
+
+    CloseSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload: { $ref: '#/components/schemas/ClosePayload' }
+
+    CancelSuccess:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            payload: { $ref: '#/components/schemas/CancelPayload' }
+
+    Error:
+      type: object
+      required: [status, errors, errorCode]
+      properties:
+        status:
+          type: integer
+          description: HTTP-like status, for example 400, 401, 410 or 500.
+        errors:
+          type: array
+          items: { type: string }
+          example: [round is not open anymore]
+        payload:
+          description: Error details, or the request body. Do not rely on it.
+        errorCode:
+          oneOf:
+            - $ref: '#/components/schemas/ErrorCode'
+            - type: 'null'
+
+    ErrorCode:
+      type: integer
+      description: |
+        | Code | Meaning |
+        |------|---------|
+        | 400010 | User not found |
+        | 400011 | User is blocked |
+        | 400020 | Game not found |
+        | 400021 | Game is inactive |
+        | 400100 | Session not found |
+        | 400110 | Session expired |
+        | 400120 | Session id missing |
+        | 400130 | Fun play does not support this call |
+        | 400200 | Round id missing |
+        | 400210 | Round id invalid |
+        | 400230 | Round closed |
+        | 400300 | Bet amount invalid |
+        | 400310 | Virtual bet amount invalid |
+        | 400320 | Bet amount too large |
+        | 400330 | Win amount invalid |
+        | 400500 | Currency not supported |
+        | 400510 | Transaction booking failed, for example not enough chips |
+        | 401000 | Authentication headers missing |
+        | 401001 | Unknown access key |
+        | 401002 | Signature does not match |
+        | 401003 | Wrong signature algorithm |
+      enum: [400010, 400011, 400020, 400021, 400100, 400110, 400120, 400130, 400200, 400210, 400230,
+             400300, 400310, 400320, 400330, 400500, 400510, 401000, 401001, 401002, 401003]
