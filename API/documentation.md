@@ -58,6 +58,7 @@ Revision History
 | 1.3.7.1     | 19.11.2019 | Remove info about animation | mkercmar |
 | 1.3.7.2     | 27.01.2020 | Changed timestmp to integer | mkercmar |
 | 1.4         | 09.06.2020 | Added required features section | mkercmar |
+| 1.5         | 15.12.2026 | Added OpenAPI specification (gamesessions.openapi.yaml) | jklingsporn |
 
 Copyright
 =========
@@ -315,6 +316,8 @@ If no value is transmitted you should use the last played bet size.
 
 Calls
 =====
+
+> The machine-readable OpenAPI specification of all GameSessions calls is in [gamesessions.openapi.yaml](gamesessions.openapi.yaml).
 
 Each request you make to the Whow API will have the same basic JSON response format. There will always be a *status* field with the status of your request as a standardized HTTP status code. In case the *status* is not 200 there will be an *errors* array within the response as well. In every case there will be a *payload* object which will include all the other objects which you will receive as response from your call.
 
